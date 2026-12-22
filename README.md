@@ -83,7 +83,8 @@ cast send <sender> "sendMessage(uint64,address,string)" 3478487238524512106 <rec
 | Arbitrum Sepolia | `3478487238524512106` | `0x2a9C5afB0d0e4BAb2BCdaE109EC4b0c4Be15a165` | `0xb1D4538B4571d411F07960EF2838Ce337FE1E80E` | `0xA8C0c11bf64AF62CDCA6f93D3769B88BdD7cb93D` |
 
 > These values were taken from the Chainlink CCIP Directory. Testnet addresses can change, so
-> **check https://docs.chain.link/ccip/directory before deploying.** Only the local flow is tested here.
+> **check https://docs.chain.link/ccip/directory before deploying.** The values above were re-checked against the
+> directory on 2026-12-22 and used for the live deployment in [section 7](#7-live-deployment-sepolia--arbitrum-sepolia).
 
 ## 3. Message flow
 
@@ -190,3 +191,47 @@ Suite result: ok. 20 passed; 0 failed; 0 skipped; finished in 48.39ms (51.44ms C
 
 Ran 2 test suites in 51.07ms (53.03ms CPU time): 25 tests passed, 0 failed, 0 skipped (25 total tests)
 ```
+
+## 7. Live deployment (Sepolia → Arbitrum Sepolia)
+
+The same contracts run on the real CCIP testnet lane **Ethereum Sepolia → Arbitrum Sepolia**. Both are verified.
+
+### Contracts
+
+| Chain | Contract | Address | Deploy tx |
+|---|---|---|---|
+| Ethereum Sepolia | `Sender` | [`0xfe57EE37F003FCcdc0D19D7996566b27197f58f7`](https://sepolia.etherscan.io/address/0xfe57EE37F003FCcdc0D19D7996566b27197f58f7#code) | [`0x51b904da…`](https://sepolia.etherscan.io/tx/0x51b904daaa0f3dacfbd0b4525d59e7b6544c7fc05d54887420bcd55fac7a8412) |
+| Arbitrum Sepolia | `Receiver` | [`0x7BeA263a6B06a141635c6Fc0CfFBe09e4393Ab6e`](https://sepolia.arbiscan.io/address/0x7BeA263a6B06a141635c6Fc0CfFBe09e4393Ab6e#code) | [`0x306ee5cb…`](https://sepolia.arbiscan.io/tx/0x306ee5cb07112362582507d5ef8b32e2eded8e285bf7ff739e2d8a24c1911f0c) |
+
+### Setup transactions
+
+| Step | Chain | Tx |
+|---|---|---|
+| `Receiver.allowSourceChain(16015286601757825753, true)` | Arbitrum Sepolia | [`0x812e49b0…`](https://sepolia.arbiscan.io/tx/0x812e49b0667cde9f38951316b144647861a4a6c65cfca586b23ccd5b0fa8eb9a) |
+| `Receiver.allowSender(Sender, true)` | Arbitrum Sepolia | [`0x02eb9af5…`](https://sepolia.arbiscan.io/tx/0x02eb9af50dfdcb2a5589fbbe9197ef5466557afceeaed4e8416363ceb17a7855) |
+| Fund `Sender` with 5 LINK | Sepolia | [`0xc73d7b56…`](https://sepolia.etherscan.io/tx/0xc73d7b56a3542307058123cb18e2f9cfc15256ae02914d7a8fbe6aeff5be39cb) |
+| `CCIP-BnM.drip(Sender)` (1 CCIP-BnM) | Sepolia | [`0x0d2bdd56…`](https://sepolia.etherscan.io/tx/0x0d2bdd56c8339eca2944876725e88ad42213ef9ea171732a3ad7f3c86ea3989f) |
+
+### Messages
+
+| # | Call on Sepolia | Send tx | CCIP Explorer | Delivered on Arbitrum Sepolia |
+|---|---|---|---|---|
+| 1 | `sendMessage(…, "Salam from Sepolia - Saylani CCIP")` | [`0xf3cdac32…`](https://sepolia.etherscan.io/tx/0xf3cdac321ff3a293b04b7ae1aea1bb33e0c11f1bf1e5b420aeb6e4e4209a54c0) | [`0xc5c8b28e…`](https://ccip.chain.link/msg/0xc5c8b28ebf76dc2b18ccb71b526872233cfcba57fc8178b350465eb216a37832) | [`0xa5241156…`](https://sepolia.arbiscan.io/tx/0xa5241156a0e1660a4201ae49fcff957eda5484f050c24009e19e68e4972e70a3) |
+| 2 | `sendTokens(…, "Salam + 1 CCIP-BnM", CCIP-BnM, 1e18)` | [`0xd02eb334…`](https://sepolia.etherscan.io/tx/0xd02eb334e980e80c1033a985c7855ab357bea4c9a9105b3a5c6ff241c58aa794) | [`0x78050ea7…`](https://ccip.chain.link/msg/0x78050ea78206c95bee859178d2db921a921cb8edcfb427d2d244976621ebffd5) | [`0x366e83a9…`](https://sepolia.arbiscan.io/tx/0x366e83a986acc8dea9368fc4a4b8a4e7b42a5bdc0d304948156381026c3e3df6) |
+
+Both messages reached **Success** on the CCIP Explorer about 16 minutes after sending (Sepolia finality
+first, then commit + execute). The two sends together cost about 0.134 LINK in fees.
+
+### Checked on-chain on the Receiver (Arbitrum Sepolia)
+
+| Check | Result |
+|---|---|
+| `messageCount()` | `2` |
+| `lastSender()` / `lastSourceChainSelector()` | Sender `0xfe57…58f7` / `16015286601757825753` (Sepolia) |
+| `MessageReceived` in delivery tx 1 | text `"Salam from Sepolia - Saylani CCIP"`, no token |
+| `MessageReceived` in delivery tx 2 | text `"Salam + 1 CCIP-BnM"`, token `0xA8C0…b93D` (CCIP-BnM on Arbitrum Sepolia), amount `1e18` |
+| `CCIP-BnM.balanceOf(Receiver)` | `1e18` |
+
+Because `allowOutOfOrderExecution: true` is set, message 2 was executed **before** message 1, so
+`lastText()` now shows message 1's text and `lastTokenAmount()` is `0`. The `MessageReceived` events
+in the two delivery transactions show the full data of each message.
